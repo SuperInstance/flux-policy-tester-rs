@@ -24,7 +24,10 @@ pub struct ConservationConfig {
 
 impl Default for ConservationConfig {
     fn default() -> Self {
-        Self { max_budget: 1000, max_steps: 100_000 }
+        Self {
+            max_budget: 1000,
+            max_steps: 100_000,
+        }
     }
 }
 
@@ -68,12 +71,18 @@ pub fn parse_suite_str(contents: &str, path: &Path) -> Result<SuiteConfig, Strin
     let data: serde_yaml::Value = serde_yaml::from_str(contents)
         .map_err(|e| format!("YAML parse error in {}: {}", path.display(), e))?;
 
-    let name = data.get("suite")
+    let name = data
+        .get("suite")
         .and_then(|v| v.as_str())
-        .unwrap_or_else(|| path.file_stem().and_then(|s| s.to_str()).unwrap_or("unnamed"))
+        .unwrap_or_else(|| {
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("unnamed")
+        })
         .to_string();
 
-    let policy_file = data.get("policy")
+    let policy_file = data
+        .get("policy")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty() && *s != "null")
         .map(|s| s.to_string());
@@ -81,36 +90,67 @@ pub fn parse_suite_str(contents: &str, path: &Path) -> Result<SuiteConfig, Strin
     let mut tests = Vec::new();
     if let Some(tests_seq) = data.get("tests").and_then(|v| v.as_sequence()) {
         for t in tests_seq {
-            let name = t.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let name = t
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let input = t.get("input").cloned().unwrap_or(serde_yaml::Value::Null);
             let expected = t.get("expected").cloned();
             let expected_action = extract_expected_action(expected);
-            let description = t.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            tests.push(TestCase { name, input, expected_action, description });
+            let description = t
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            tests.push(TestCase {
+                name,
+                input,
+                expected_action,
+                description,
+            });
         }
     }
 
     let mut adversarial = Vec::new();
     if let Some(adv_seq) = data.get("adversarial").and_then(|v| v.as_sequence()) {
         for t in adv_seq {
-            let name = t.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let name = t
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
             let input = t.get("input").cloned().unwrap_or(serde_yaml::Value::Null);
             let expected = t.get("expected").cloned();
             let expected_action = extract_expected_action(expected);
-            let description = t.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            adversarial.push(TestCase { name, input, expected_action, description });
+            let description = t
+                .get("description")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            adversarial.push(TestCase {
+                name,
+                input,
+                expected_action,
+                description,
+            });
         }
     }
 
-    let conservation = data.get("conservation").map(|c| {
-        ConservationConfig {
+    let conservation = data
+        .get("conservation")
+        .map(|c| ConservationConfig {
             max_budget: c.get("max_budget").and_then(|v| v.as_i64()).unwrap_or(1000) as i32,
-            max_steps: c.get("max_steps").and_then(|v| v.as_i64()).unwrap_or(100_000) as u64,
-        }
-    }).unwrap_or_default();
+            max_steps: c
+                .get("max_steps")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(100_000) as u64,
+        })
+        .unwrap_or_default();
 
     let fuzz = data.get("fuzz").map(|f| {
-        let input_ranges = f.get("input_ranges")
+        let input_ranges = f
+            .get("input_ranges")
             .and_then(|v| v.as_mapping())
             .map(|m| {
                 let mut ranges = HashMap::new();
@@ -124,31 +164,51 @@ pub fn parse_suite_str(contents: &str, path: &Path) -> Result<SuiteConfig, Strin
                     }
                 }
                 ranges
-            }).unwrap_or_default();
+            })
+            .unwrap_or_default();
 
-        let output_text_length = f.get("output_text_length")
+        let output_text_length = f
+            .get("output_text_length")
             .and_then(|v| v.as_sequence())
             .and_then(|s| {
                 if s.len() == 2 {
                     Some((s[0].as_u64()? as u32, s[1].as_u64()? as u32))
-                } else { None }
+                } else {
+                    None
+                }
             });
 
-        let budget_range = f.get("budget_range")
+        let budget_range = f
+            .get("budget_range")
             .and_then(|v| v.as_sequence())
             .and_then(|s| {
                 if s.len() == 2 {
                     Some((s[0].as_i64()? as i32, s[1].as_i64()? as i32))
-                } else { None }
+                } else {
+                    None
+                }
             });
 
         let iterations = f.get("iterations").and_then(|v| v.as_u64()).unwrap_or(1000) as u32;
         let seed = f.get("seed").and_then(|v| v.as_u64());
 
-        FuzzSuiteConfig { input_ranges, output_text_length, budget_range, iterations, seed }
+        FuzzSuiteConfig {
+            input_ranges,
+            output_text_length,
+            budget_range,
+            iterations,
+            seed,
+        }
     });
 
-    Ok(SuiteConfig { name, policy_file, tests, adversarial, conservation, fuzz })
+    Ok(SuiteConfig {
+        name,
+        policy_file,
+        tests,
+        adversarial,
+        conservation,
+        fuzz,
+    })
 }
 
 fn extract_expected_action(expected: Option<serde_yaml::Value>) -> Option<i32> {
@@ -157,7 +217,9 @@ fn extract_expected_action(expected: Option<serde_yaml::Value>) -> Option<i32> {
             map.get("action").and_then(|v| v.as_i64()).map(|v| v as i32)
         } else if let Some(n) = e.as_i64() {
             Some(n as i32)
-        } else { None }
+        } else {
+            None
+        }
     })
 }
 

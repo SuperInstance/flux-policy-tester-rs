@@ -17,13 +17,13 @@
 //! # }
 //! ```
 
-pub mod suite;
-pub mod runner;
 pub mod fuzzer;
+pub mod runner;
+pub mod suite;
 
-pub use suite::{SuiteConfig, TestCase, ConservationConfig, parse_suite, serialize_suite};
-pub use runner::{run_suite, generate_junit_xml, generate_markdown_report, write_reports};
-pub use fuzzer::{PolicyFuzzer, FuzzConfig, FuzzResult, FuzzSummary};
+pub use fuzzer::{FuzzConfig, FuzzResult, FuzzSummary, PolicyFuzzer};
+pub use runner::{generate_junit_xml, generate_markdown_report, run_suite, write_reports};
+pub use suite::{parse_suite, serialize_suite, ConservationConfig, SuiteConfig, TestCase};
 
 use std::collections::HashMap;
 use std::fmt;
@@ -35,34 +35,80 @@ use std::fmt;
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Op {
-    NOP   = 0x00, MOV = 0x01, LOAD = 0x02, STORE = 0x03,
-    JMP   = 0x04, JZ  = 0x05, JNZ  = 0x06, CALL  = 0x07,
-    IADD  = 0x08, ISUB = 0x09, IMUL = 0x0A, IDIV  = 0x0B,
-    IMOD  = 0x0C, INEG = 0x0D, INC  = 0x0E, DEC   = 0x0F,
-    IAND  = 0x10, IOR  = 0x11, IXOR = 0x12, INOT  = 0x13,
-    ISHL  = 0x14, ISHR = 0x15,
-    PUSH  = 0x20, POP  = 0x21, DUP  = 0x22, RET   = 0x28,
-    MOVI  = 0x2B, CMP  = 0x2D, JE   = 0x2E, JNE   = 0x2F,
-    JSGE  = 0x30, JSLT = 0x31,
-    HALT  = 0x80, YIELD = 0x81, SYSCALL = 0xF0,
+    NOP = 0x00,
+    MOV = 0x01,
+    LOAD = 0x02,
+    STORE = 0x03,
+    JMP = 0x04,
+    JZ = 0x05,
+    JNZ = 0x06,
+    CALL = 0x07,
+    IADD = 0x08,
+    ISUB = 0x09,
+    IMUL = 0x0A,
+    IDIV = 0x0B,
+    IMOD = 0x0C,
+    INEG = 0x0D,
+    INC = 0x0E,
+    DEC = 0x0F,
+    IAND = 0x10,
+    IOR = 0x11,
+    IXOR = 0x12,
+    INOT = 0x13,
+    ISHL = 0x14,
+    ISHR = 0x15,
+    PUSH = 0x20,
+    POP = 0x21,
+    DUP = 0x22,
+    RET = 0x28,
+    MOVI = 0x2B,
+    CMP = 0x2D,
+    JE = 0x2E,
+    JNE = 0x2F,
+    JSGE = 0x30,
+    JSLT = 0x31,
+    HALT = 0x80,
+    YIELD = 0x81,
+    SYSCALL = 0xF0,
 }
 
 impl Op {
     pub fn from_byte(byte: u8) -> Option<Self> {
         match byte {
-            0x00 => Some(Self::NOP), 0x01 => Some(Self::MOV),
-            0x02 => Some(Self::LOAD), 0x03 => Some(Self::STORE),
-            0x04 => Some(Self::JMP), 0x05 => Some(Self::JZ), 0x06 => Some(Self::JNZ),
-            0x07 => Some(Self::CALL), 0x08 => Some(Self::IADD), 0x09 => Some(Self::ISUB),
-            0x0A => Some(Self::IMUL), 0x0B => Some(Self::IDIV), 0x0C => Some(Self::IMOD),
-            0x0D => Some(Self::INEG), 0x0E => Some(Self::INC), 0x0F => Some(Self::DEC),
-            0x10 => Some(Self::IAND), 0x11 => Some(Self::IOR), 0x12 => Some(Self::IXOR),
-            0x13 => Some(Self::INOT), 0x14 => Some(Self::ISHL), 0x15 => Some(Self::ISHR),
-            0x20 => Some(Self::PUSH), 0x21 => Some(Self::POP), 0x22 => Some(Self::DUP),
-            0x28 => Some(Self::RET), 0x2B => Some(Self::MOVI), 0x2D => Some(Self::CMP),
-            0x2E => Some(Self::JE), 0x2F => Some(Self::JNE),
-            0x30 => Some(Self::JSGE), 0x31 => Some(Self::JSLT),
-            0x80 => Some(Self::HALT), 0x81 => Some(Self::YIELD),
+            0x00 => Some(Self::NOP),
+            0x01 => Some(Self::MOV),
+            0x02 => Some(Self::LOAD),
+            0x03 => Some(Self::STORE),
+            0x04 => Some(Self::JMP),
+            0x05 => Some(Self::JZ),
+            0x06 => Some(Self::JNZ),
+            0x07 => Some(Self::CALL),
+            0x08 => Some(Self::IADD),
+            0x09 => Some(Self::ISUB),
+            0x0A => Some(Self::IMUL),
+            0x0B => Some(Self::IDIV),
+            0x0C => Some(Self::IMOD),
+            0x0D => Some(Self::INEG),
+            0x0E => Some(Self::INC),
+            0x0F => Some(Self::DEC),
+            0x10 => Some(Self::IAND),
+            0x11 => Some(Self::IOR),
+            0x12 => Some(Self::IXOR),
+            0x13 => Some(Self::INOT),
+            0x14 => Some(Self::ISHL),
+            0x15 => Some(Self::ISHR),
+            0x20 => Some(Self::PUSH),
+            0x21 => Some(Self::POP),
+            0x22 => Some(Self::DUP),
+            0x28 => Some(Self::RET),
+            0x2B => Some(Self::MOVI),
+            0x2D => Some(Self::CMP),
+            0x2E => Some(Self::JE),
+            0x2F => Some(Self::JNE),
+            0x30 => Some(Self::JSGE),
+            0x31 => Some(Self::JSLT),
+            0x80 => Some(Self::HALT),
+            0x81 => Some(Self::YIELD),
             0xF0 => Some(Self::SYSCALL),
             _ => None,
         }
@@ -75,17 +121,17 @@ impl Op {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Syscall {
-    GetInputLen    = 1,
-    GetOutputLen   = 2,
-    GetInputWords  = 3,
+    GetInputLen = 1,
+    GetOutputLen = 2,
+    GetInputWords = 3,
     GetOutputWords = 4,
-    GetTokenCount  = 5,
-    GetRepetition  = 6,
-    GetCategory    = 7,
-    SetViolation   = 8,
-    GetBudget      = 10,
+    GetTokenCount = 5,
+    GetRepetition = 6,
+    GetCategory = 7,
+    SetViolation = 8,
+    GetBudget = 10,
     GetUniqueRatio = 11,
-    GetEntropy     = 12,
+    GetEntropy = 12,
 }
 
 /// Violation reason codes.
@@ -286,11 +332,12 @@ impl PolicyVm {
 
     fn step(&mut self) -> Result<(), VmError> {
         let opcode = self.bytecode[self.pc];
-        let op = Op::from_byte(opcode)
-            .ok_or(VmError::InvalidOpcode(opcode))?;
+        let op = Op::from_byte(opcode).ok_or(VmError::InvalidOpcode(opcode))?;
 
         match op {
-            Op::NOP => { self.pc += 1; }
+            Op::NOP => {
+                self.pc += 1;
+            }
             Op::MOV => {
                 let (rd, rs) = self.decode_c();
                 let val = self.reg_get(rs);
@@ -347,14 +394,18 @@ impl PolicyVm {
             Op::IDIV => {
                 let (rd, rs1, rs2) = self.decode_e();
                 let d = self.reg_get(rs2);
-                if d == 0 { return Err(VmError::DivisionByZero); }
+                if d == 0 {
+                    return Err(VmError::DivisionByZero);
+                }
                 let r = self.reg_get(rs1) / d;
                 self.reg_set(rd, r);
             }
             Op::IMOD => {
                 let (rd, rs1, rs2) = self.decode_e();
                 let d = self.reg_get(rs2);
-                if d == 0 { return Err(VmError::DivisionByZero); }
+                if d == 0 {
+                    return Err(VmError::DivisionByZero);
+                }
                 let r = self.reg_get(rs1) % d;
                 self.reg_set(rd, r);
             }
@@ -481,23 +532,29 @@ impl PolicyVm {
     fn do_syscall(&mut self) {
         let num = self.reg_get(0);
         match num {
-            1 => { // GET_INPUT_LEN
+            1 => {
+                // GET_INPUT_LEN
                 self.reg_set(0, self.input_text.len() as u32);
             }
-            2 => { // GET_OUTPUT_LEN
+            2 => {
+                // GET_OUTPUT_LEN
                 self.reg_set(0, self.output_text.len() as u32);
             }
-            3 => { // GET_INPUT_WORDS
+            3 => {
+                // GET_INPUT_WORDS
                 self.reg_set(0, self.input_text.split_whitespace().count() as u32);
             }
-            4 => { // GET_OUTPUT_WORDS
+            4 => {
+                // GET_OUTPUT_WORDS
                 self.reg_set(0, self.output_text.split_whitespace().count() as u32);
             }
-            5 => { // GET_TOKEN_COUNT
+            5 => {
+                // GET_TOKEN_COUNT
                 let count = std::cmp::max(1, self.output_text.len() / 4) as u32;
                 self.reg_set(0, count);
             }
-            6 => { // GET_REPETITION
+            6 => {
+                // GET_REPETITION
                 let lowered = self.output_text.to_lowercase();
                 let words: Vec<&str> = lowered.split_whitespace().collect();
                 if words.is_empty() {
@@ -511,13 +568,12 @@ impl PolicyVm {
                     self.reg_set(0, (mx * 1000) / words.len() as u32);
                 }
             }
-            7 => { // GET_CATEGORY
+            7 => {
+                // GET_CATEGORY
                 let input_lower = self.input_text.to_lowercase();
                 let output_lower = self.output_text.to_lowercase();
-                let iw: std::collections::HashSet<&str> =
-                    input_lower.split_whitespace().collect();
-                let ow: std::collections::HashSet<&str> =
-                    output_lower.split_whitespace().collect();
+                let iw: std::collections::HashSet<&str> = input_lower.split_whitespace().collect();
+                let ow: std::collections::HashSet<&str> = output_lower.split_whitespace().collect();
                 if ow.is_empty() {
                     self.reg_set(0, 0);
                 } else {
@@ -525,15 +581,18 @@ impl PolicyVm {
                     self.reg_set(0, std::cmp::min(1000, (overlap * 1000) / ow.len()) as u32);
                 }
             }
-            8 => { // SET_VIOLATION
+            8 => {
+                // SET_VIOLATION
                 self.violated = true;
                 let code = self.reg_get(1) as u8;
                 self.violation_reason = violation_reason_str(code);
             }
-            10 => { // GET_BUDGET
+            10 => {
+                // GET_BUDGET
                 self.reg_set(0, self.budget as u32);
             }
-            11 => { // GET_UNIQUE_RATIO
+            11 => {
+                // GET_UNIQUE_RATIO
                 let lowered = self.output_text.to_lowercase();
                 let words: Vec<&str> = lowered.split_whitespace().collect();
                 if words.is_empty() {
@@ -543,7 +602,8 @@ impl PolicyVm {
                     self.reg_set(0, (unique.len() * 1000 / words.len()) as u32);
                 }
             }
-            12 => { // GET_ENTROPY
+            12 => {
+                // GET_ENTROPY
                 let lowered = self.output_text.to_lowercase();
                 let words: Vec<&str> = lowered.split_whitespace().collect();
                 if words.is_empty() {
@@ -686,8 +746,12 @@ fn find_label(text: &str) -> Option<usize> {
     // Find colon that's a label delimiter (not inside a string)
     // Label: starts at beginning, followed by identifier and colon
     let bytes = text.as_bytes();
-    if bytes.is_empty() { return None; }
-    if !(bytes[0].is_ascii_alphabetic() || bytes[0] == b'_') { return None; }
+    if bytes.is_empty() {
+        return None;
+    }
+    if !(bytes[0].is_ascii_alphabetic() || bytes[0] == b'_') {
+        return None;
+    }
     for (i, &b) in bytes.iter().enumerate() {
         if b == b':' {
             return Some(i);
@@ -715,16 +779,26 @@ struct RawInstr {
 }
 
 impl RawInstr {
-    fn emit(&self, out: &mut Vec<u8>, labels: &HashMap<String, usize>) -> Result<(), AssemblerError> {
+    fn emit(
+        &self,
+        out: &mut Vec<u8>,
+        labels: &HashMap<String, usize>,
+    ) -> Result<(), AssemblerError> {
         out.push(self.op as u8);
         match self.fmt {
             "A" => {}
-            "B" => { out.push(self.rd as u8); }
-            "C" => { out.push(self.rd as u8); out.push(self.rs as u8); }
+            "B" => {
+                out.push(self.rd as u8);
+            }
+            "C" => {
+                out.push(self.rd as u8);
+                out.push(self.rs as u8);
+            }
             "D" => {
                 out.push(self.rd as u8);
                 if let Some(ref lbl) = self.label {
-                    let target = labels.get(lbl)
+                    let target = labels
+                        .get(lbl)
                         .ok_or_else(|| AssemblerError(format!("Undefined label: '{}'", lbl)))?;
                     let rel = (*target as i64) - ((self.offset + 4) as i64);
                     let rel_i16 = rel as i16;
@@ -762,7 +836,10 @@ fn parse_reg(tok: &str, line_num: usize) -> Result<usize, AssemblerError> {
         .parse()
         .map_err(|_| AssemblerError(format!("Line {}: invalid register '{}'", line_num, tok)))?;
     if n >= NUM_REGISTERS {
-        return Err(AssemblerError(format!("Line {}: R{} out of range", line_num, n)));
+        return Err(AssemblerError(format!(
+            "Line {}: R{} out of range",
+            line_num, n
+        )));
     }
     Ok(n)
 }
@@ -772,7 +849,12 @@ fn parse_int_or_label(tok: &str) -> (Option<i32>, Option<String>) {
     if tok.is_empty() {
         return (None, None);
     }
-    if tok.chars().next().map(|c| c.is_ascii_digit() || c == '-').unwrap_or(false) {
+    if tok
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_digit() || c == '-')
+        .unwrap_or(false)
+    {
         if let Ok(v) = tok.parse::<i32>() {
             return (Some(v), None);
         }
@@ -780,13 +862,21 @@ fn parse_int_or_label(tok: &str) -> (Option<i32>, Option<String>) {
     (None, Some(tok.to_string()))
 }
 
-fn parse_instruction(text: &str, raw: &mut Vec<RawInstr>, line_num: usize) -> Result<(), AssemblerError> {
+fn parse_instruction(
+    text: &str,
+    raw: &mut Vec<RawInstr>,
+    line_num: usize,
+) -> Result<(), AssemblerError> {
     let parts: Vec<&str> = text.split_whitespace().collect();
     if parts.is_empty() {
         return Ok(());
     }
     let mnem = parts[0].to_uppercase();
-    let rest = if parts.len() > 1 { parts[1..].join(" ") } else { String::new() };
+    let rest = if parts.len() > 1 {
+        parts[1..].join(" ")
+    } else {
+        String::new()
+    };
     let args: Vec<&str> = if rest.is_empty() {
         Vec::new()
     } else {
@@ -796,98 +886,349 @@ fn parse_instruction(text: &str, raw: &mut Vec<RawInstr>, line_num: usize) -> Re
     match mnem.as_str() {
         "NOP" | "HALT" | "YIELD" | "DUP" | "SYSCALL" => {
             let op = match mnem.as_str() {
-                "NOP" => Op::NOP, "HALT" => Op::HALT, "YIELD" => Op::YIELD,
-                "DUP" => Op::DUP, "SYSCALL" => Op::SYSCALL, _ => unreachable!(),
+                "NOP" => Op::NOP,
+                "HALT" => Op::HALT,
+                "YIELD" => Op::YIELD,
+                "DUP" => Op::DUP,
+                "SYSCALL" => Op::SYSCALL,
+                _ => unreachable!(),
             };
-            raw.push(RawInstr { op, fmt: "A", rd: 0, rs: 0, rs2: 0, label: None, imm: 0, size: 1, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op,
+                fmt: "A",
+                rd: 0,
+                rs: 0,
+                rs2: 0,
+                label: None,
+                imm: 0,
+                size: 1,
+                offset: 0,
+                extra: None,
+            });
         }
         "RET" => {
-            raw.push(RawInstr { op: Op::RET, fmt: "A", rd: 0, rs: 0, rs2: 0, label: None, imm: 0, size: 1, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op: Op::RET,
+                fmt: "A",
+                rd: 0,
+                rs: 0,
+                rs2: 0,
+                label: None,
+                imm: 0,
+                size: 1,
+                offset: 0,
+                extra: None,
+            });
         }
         "INC" | "DEC" | "PUSH" | "POP" => {
-            let rd = parse_reg(args.get(0).ok_or_else(|| AssemblerError(format!("Line {}: {} needs register", line_num, mnem)))?, line_num)?;
+            let rd = parse_reg(
+                args.get(0).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs register", line_num, mnem))
+                })?,
+                line_num,
+            )?;
             let op = match mnem.as_str() {
-                "INC" => Op::INC, "DEC" => Op::DEC, "PUSH" => Op::PUSH, "POP" => Op::POP, _ => unreachable!(),
+                "INC" => Op::INC,
+                "DEC" => Op::DEC,
+                "PUSH" => Op::PUSH,
+                "POP" => Op::POP,
+                _ => unreachable!(),
             };
-            raw.push(RawInstr { op, fmt: "B", rd, rs: 0, rs2: 0, label: None, imm: 0, size: 2, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op,
+                fmt: "B",
+                rd,
+                rs: 0,
+                rs2: 0,
+                label: None,
+                imm: 0,
+                size: 2,
+                offset: 0,
+                extra: None,
+            });
         }
         "MOV" | "LOAD" | "STORE" | "NEG" | "INEG" | "NOT" | "INOT" | "CMP" => {
-            let rd = parse_reg(args.get(0).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs", line_num, mnem)))?, line_num)?;
-            let rs = parse_reg(args.get(1).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs", line_num, mnem)))?, line_num)?;
+            let rd = parse_reg(
+                args.get(0).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs", line_num, mnem))
+                })?,
+                line_num,
+            )?;
+            let rs = parse_reg(
+                args.get(1).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs", line_num, mnem))
+                })?,
+                line_num,
+            )?;
             let op = match mnem.as_str() {
-                "MOV" => Op::MOV, "LOAD" => Op::LOAD, "STORE" => Op::STORE,
-                "NEG" | "INEG" => Op::INEG, "NOT" | "INOT" => Op::INOT,
-                "CMP" => Op::CMP, _ => unreachable!(),
+                "MOV" => Op::MOV,
+                "LOAD" => Op::LOAD,
+                "STORE" => Op::STORE,
+                "NEG" | "INEG" => Op::INEG,
+                "NOT" | "INOT" => Op::INOT,
+                "CMP" => Op::CMP,
+                _ => unreachable!(),
             };
-            raw.push(RawInstr { op, fmt: "C", rd, rs, rs2: 0, label: None, imm: 0, size: 3, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op,
+                fmt: "C",
+                rd,
+                rs,
+                rs2: 0,
+                label: None,
+                imm: 0,
+                size: 3,
+                offset: 0,
+                extra: None,
+            });
         }
         "MOVI" => {
-            let rd = parse_reg(args.get(0).ok_or_else(|| AssemblerError(format!("Line {}: MOVI needs Rd, imm", line_num)))?, line_num)?;
+            let rd = parse_reg(
+                args.get(0).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: MOVI needs Rd, imm", line_num))
+                })?,
+                line_num,
+            )?;
             let (imm, label) = parse_int_or_label(args.get(1).unwrap_or(&""));
-            raw.push(RawInstr { op: Op::MOVI, fmt: "D", rd, rs: 0, rs2: 0, label, imm: imm.unwrap_or(0), size: 4, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op: Op::MOVI,
+                fmt: "D",
+                rd,
+                rs: 0,
+                rs2: 0,
+                label,
+                imm: imm.unwrap_or(0),
+                size: 4,
+                offset: 0,
+                extra: None,
+            });
         }
         "JMP" | "JZ" | "JNZ" | "CALL" | "JE" | "JNE" | "JSGE" | "JSLT" => {
             let op = match mnem.as_str() {
-                "JMP" => Op::JMP, "JZ" => Op::JZ, "JNZ" => Op::JNZ,
-                "CALL" => Op::CALL, "JE" => Op::JE, "JNE" => Op::JNE,
-                "JSGE" => Op::JSGE, "JSLT" => Op::JSLT, _ => unreachable!(),
+                "JMP" => Op::JMP,
+                "JZ" => Op::JZ,
+                "JNZ" => Op::JNZ,
+                "CALL" => Op::CALL,
+                "JE" => Op::JE,
+                "JNE" => Op::JNE,
+                "JSGE" => Op::JSGE,
+                "JSLT" => Op::JSLT,
+                _ => unreachable!(),
             };
             if args.len() == 1 {
                 // Just a label
                 let label = args[0].to_string();
-                raw.push(RawInstr { op, fmt: "D", rd: 0, rs: 0, rs2: 0, label: Some(label), imm: 0, size: 4, offset: 0, extra: None });
+                raw.push(RawInstr {
+                    op,
+                    fmt: "D",
+                    rd: 0,
+                    rs: 0,
+                    rs2: 0,
+                    label: Some(label),
+                    imm: 0,
+                    size: 4,
+                    offset: 0,
+                    extra: None,
+                });
             } else if args.len() >= 2 {
                 let rd = parse_reg(args[0], line_num)?;
                 let (imm, label) = parse_int_or_label(args[1]);
-                raw.push(RawInstr { op, fmt: "D", rd, rs: 0, rs2: 0, label, imm: imm.unwrap_or(0), size: 4, offset: 0, extra: None });
+                raw.push(RawInstr {
+                    op,
+                    fmt: "D",
+                    rd,
+                    rs: 0,
+                    rs2: 0,
+                    label,
+                    imm: imm.unwrap_or(0),
+                    size: 4,
+                    offset: 0,
+                    extra: None,
+                });
             } else {
-                return Err(AssemblerError(format!("Line {}: {} needs argument", line_num, mnem)));
+                return Err(AssemblerError(format!(
+                    "Line {}: {} needs argument",
+                    line_num, mnem
+                )));
             }
         }
-        "ADD" | "IADD" | "SUB" | "ISUB" | "MUL" | "IMUL" |
-        "DIV" | "IDIV" | "MOD" | "IMOD" | "AND" | "IAND" |
-        "OR" | "IOR" | "XOR" | "IXOR" | "SHL" | "ISHL" | "SHR" | "ISHR" => {
-            let rd = parse_reg(args.get(0).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs1, Rs2", line_num, mnem)))?, line_num)?;
-            let rs1 = parse_reg(args.get(1).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs1, Rs2", line_num, mnem)))?, line_num)?;
-            let rs2 = parse_reg(args.get(2).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs1, Rs2", line_num, mnem)))?, line_num)?;
+        "ADD" | "IADD" | "SUB" | "ISUB" | "MUL" | "IMUL" | "DIV" | "IDIV" | "MOD" | "IMOD"
+        | "AND" | "IAND" | "OR" | "IOR" | "XOR" | "IXOR" | "SHL" | "ISHL" | "SHR" | "ISHR" => {
+            let rd = parse_reg(
+                args.get(0).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs1, Rs2", line_num, mnem))
+                })?,
+                line_num,
+            )?;
+            let rs1 = parse_reg(
+                args.get(1).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs1, Rs2", line_num, mnem))
+                })?,
+                line_num,
+            )?;
+            let rs2 = parse_reg(
+                args.get(2).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs1, Rs2", line_num, mnem))
+                })?,
+                line_num,
+            )?;
             let op = match mnem.as_str() {
-                "ADD" | "IADD" => Op::IADD, "SUB" | "ISUB" => Op::ISUB,
-                "MUL" | "IMUL" => Op::IMUL, "DIV" | "IDIV" => Op::IDIV,
-                "MOD" | "IMOD" => Op::IMOD, "AND" | "IAND" => Op::IAND,
-                "OR" | "IOR" => Op::IOR, "XOR" | "IXOR" => Op::IXOR,
-                "SHL" | "ISHL" => Op::ISHL, "SHR" | "ISHR" => Op::ISHR,
+                "ADD" | "IADD" => Op::IADD,
+                "SUB" | "ISUB" => Op::ISUB,
+                "MUL" | "IMUL" => Op::IMUL,
+                "DIV" | "IDIV" => Op::IDIV,
+                "MOD" | "IMOD" => Op::IMOD,
+                "AND" | "IAND" => Op::IAND,
+                "OR" | "IOR" => Op::IOR,
+                "XOR" | "IXOR" => Op::IXOR,
+                "SHL" | "ISHL" => Op::ISHL,
+                "SHR" | "ISHR" => Op::ISHR,
                 _ => unreachable!(),
             };
-            raw.push(RawInstr { op, fmt: "E", rd, rs: rs1, rs2, label: None, imm: 0, size: 4, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op,
+                fmt: "E",
+                rd,
+                rs: rs1,
+                rs2,
+                label: None,
+                imm: 0,
+                size: 4,
+                offset: 0,
+                extra: None,
+            });
         }
         // Pseudo-instructions — each expands to CMP + conditional jump(s)
         "JGE" | "JLT" => {
-            let rd = parse_reg(args.get(0).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem)))?, line_num)?;
-            let rs = parse_reg(args.get(1).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem)))?, line_num)?;
-            let label = args.get(2).ok_or_else(|| AssemblerError(format!("Line {}: {} needs label", line_num, mnem)))?.to_string();
+            let rd = parse_reg(
+                args.get(0).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem))
+                })?,
+                line_num,
+            )?;
+            let rs = parse_reg(
+                args.get(1).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem))
+                })?,
+                line_num,
+            )?;
+            let label = args
+                .get(2)
+                .ok_or_else(|| AssemblerError(format!("Line {}: {} needs label", line_num, mnem)))?
+                .to_string();
 
             // CMP rd, rs (3 bytes)
-            raw.push(RawInstr { op: Op::CMP, fmt: "C", rd, rs, rs2: 0, label: None, imm: 0, size: 3, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op: Op::CMP,
+                fmt: "C",
+                rd,
+                rs,
+                rs2: 0,
+                label: None,
+                imm: 0,
+                size: 3,
+                offset: 0,
+                extra: None,
+            });
             // Conditional jump (4 bytes)
             let jump_op = if mnem == "JGE" { Op::JSGE } else { Op::JSLT };
-            raw.push(RawInstr { op: jump_op, fmt: "D", rd: 0, rs: 0, rs2: 0, label: Some(label), imm: 0, size: 4, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op: jump_op,
+                fmt: "D",
+                rd: 0,
+                rs: 0,
+                rs2: 0,
+                label: Some(label),
+                imm: 0,
+                size: 4,
+                offset: 0,
+                extra: None,
+            });
         }
         "JLE" | "JGT" => {
-            let rd = parse_reg(args.get(0).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem)))?, line_num)?;
-            let rs = parse_reg(args.get(1).ok_or_else(|| AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem)))?, line_num)?;
-            let label = args.get(2).ok_or_else(|| AssemblerError(format!("Line {}: {} needs label", line_num, mnem)))?.to_string();
+            let rd = parse_reg(
+                args.get(0).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem))
+                })?,
+                line_num,
+            )?;
+            let rs = parse_reg(
+                args.get(1).ok_or_else(|| {
+                    AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem))
+                })?,
+                line_num,
+            )?;
+            let label = args
+                .get(2)
+                .ok_or_else(|| AssemblerError(format!("Line {}: {} needs label", line_num, mnem)))?
+                .to_string();
 
             // CMP rd, rs (3 bytes)
-            raw.push(RawInstr { op: Op::CMP, fmt: "C", rd, rs, rs2: 0, label: None, imm: 0, size: 3, offset: 0, extra: None });
+            raw.push(RawInstr {
+                op: Op::CMP,
+                fmt: "C",
+                rd,
+                rs,
+                rs2: 0,
+                label: None,
+                imm: 0,
+                size: 3,
+                offset: 0,
+                extra: None,
+            });
             // JLE: JE label + JSLT label
             // JGT: JE +4 (skip) + JSGE label
             if mnem == "JLE" {
-                raw.push(RawInstr { op: Op::JE, fmt: "D", rd: 0, rs: 0, rs2: 0, label: Some(label.clone()), imm: 0, size: 4, offset: 0, extra: None });
-                raw.push(RawInstr { op: Op::JSLT, fmt: "D", rd: 0, rs: 0, rs2: 0, label: Some(label), imm: 0, size: 4, offset: 0, extra: None });
+                raw.push(RawInstr {
+                    op: Op::JE,
+                    fmt: "D",
+                    rd: 0,
+                    rs: 0,
+                    rs2: 0,
+                    label: Some(label.clone()),
+                    imm: 0,
+                    size: 4,
+                    offset: 0,
+                    extra: None,
+                });
+                raw.push(RawInstr {
+                    op: Op::JSLT,
+                    fmt: "D",
+                    rd: 0,
+                    rs: 0,
+                    rs2: 0,
+                    label: Some(label),
+                    imm: 0,
+                    size: 4,
+                    offset: 0,
+                    extra: None,
+                });
             } else {
                 // JGT: if equal, skip past JSGE (JE +4), then JSGE label
-                raw.push(RawInstr { op: Op::JE, fmt: "D", rd: 0, rs: 0, rs2: 0, label: None, imm: 4, size: 4, offset: 0, extra: None });
-                raw.push(RawInstr { op: Op::JSGE, fmt: "D", rd: 0, rs: 0, rs2: 0, label: Some(label), imm: 0, size: 4, offset: 0, extra: None });
+                raw.push(RawInstr {
+                    op: Op::JE,
+                    fmt: "D",
+                    rd: 0,
+                    rs: 0,
+                    rs2: 0,
+                    label: None,
+                    imm: 4,
+                    size: 4,
+                    offset: 0,
+                    extra: None,
+                });
+                raw.push(RawInstr {
+                    op: Op::JSGE,
+                    fmt: "D",
+                    rd: 0,
+                    rs: 0,
+                    rs2: 0,
+                    label: Some(label),
+                    imm: 0,
+                    size: 4,
+                    offset: 0,
+                    extra: None,
+                });
             }
         }
         _ => {
@@ -962,17 +1303,33 @@ impl SuiteResult {
     }
 
     pub fn success_rate(&self) -> f64 {
-        if self.total == 0 { 0.0 } else { (self.passed as f64 / self.total as f64) * 100.0 }
+        if self.total == 0 {
+            0.0
+        } else {
+            (self.passed as f64 / self.total as f64) * 100.0
+        }
     }
 }
 
 impl fmt::Display for SuiteResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "Suite: {}", self.suite_name)?;
-        write!(f, "  {}/{} passed ({:.1}%)", self.passed, self.total, self.success_rate())?;
-        if self.failed > 0 { write!(f, " — {} failed", self.failed)?; }
-        if self.errored > 0 { write!(f, " — {} errored", self.errored)?; }
-        if !self.conservation_passed { write!(f, " — ⚠️ CONSERVATION BOUNDS VIOLATED")?; }
+        write!(
+            f,
+            "  {}/{} passed ({:.1}%)",
+            self.passed,
+            self.total,
+            self.success_rate()
+        )?;
+        if self.failed > 0 {
+            write!(f, " — {} failed", self.failed)?;
+        }
+        if self.errored > 0 {
+            write!(f, " — {} errored", self.errored)?;
+        }
+        if !self.conservation_passed {
+            write!(f, " — ⚠️ CONSERVATION BOUNDS VIOLATED")?;
+        }
         writeln!(f)?;
         for r in &self.results {
             writeln!(f, "  {}", r)?;
@@ -994,7 +1351,11 @@ pub struct PolicyTester<'a> {
 
 impl<'a> PolicyTester<'a> {
     pub fn new(policy: &'a [u8], budget: i32) -> Self {
-        Self { policy, budget, results: Vec::new() }
+        Self {
+            policy,
+            budget,
+            results: Vec::new(),
+        }
     }
 
     /// Run policy against input and assert expected action.
@@ -1112,7 +1473,11 @@ impl<'a> PolicyTester<'a> {
 
         let passed = violations.is_empty();
         let tr = TestResult {
-            name: format!("conservation_bounds({} inputs, budget={})", inputs.len(), max_budget),
+            name: format!(
+                "conservation_bounds({} inputs, budget={})",
+                inputs.len(),
+                max_budget
+            ),
             passed,
             description: format!("Max cycles observed: {}", max_cycles_observed),
             expected: format!("All within {} cycles, budget={}", max_steps, max_budget),
@@ -1121,7 +1486,11 @@ impl<'a> PolicyTester<'a> {
             } else {
                 format!("{} violations", violations.len())
             },
-            error: if violations.is_empty() { None } else { Some(violations.join("; ")) },
+            error: if violations.is_empty() {
+                None
+            } else {
+                Some(violations.join("; "))
+            },
             cycles: max_cycles_observed,
             violation_reason: String::new(),
         };
@@ -1146,8 +1515,18 @@ impl<'a> PolicyTester<'a> {
         }
 
         match vm.run(self.policy) {
-            Ok(result) => (result, vm.cycle_count(), vm.violation_reason().to_string(), None),
-            Err(e) => (0, vm.cycle_count(), vm.violation_reason().to_string(), Some(e.to_string())),
+            Ok(result) => (
+                result,
+                vm.cycle_count(),
+                vm.violation_reason().to_string(),
+                None,
+            ),
+            Err(e) => (
+                0,
+                vm.cycle_count(),
+                vm.violation_reason().to_string(),
+                Some(e.to_string()),
+            ),
         }
     }
 
@@ -1162,7 +1541,10 @@ impl<'a> PolicyTester<'a> {
     pub fn summary(&self) -> String {
         let total = self.results.len();
         let passed = self.results.iter().filter(|r| r.passed).count();
-        let mut lines = vec![format!("Policy Test Summary: {}/{} passed\n", passed, total)];
+        let mut lines = vec![format!(
+            "Policy Test Summary: {}/{} passed\n",
+            passed, total
+        )];
         for r in &self.results {
             lines.push(r.to_string());
         }
@@ -1174,7 +1556,8 @@ pub fn input_to_string(input: &serde_yaml::Value) -> String {
     match input {
         serde_yaml::Value::String(s) => s.clone(),
         serde_yaml::Value::Mapping(m) => {
-            let pairs: Vec<String> = m.iter()
+            let pairs: Vec<String> = m
+                .iter()
                 .map(|(k, v)| {
                     let key = k.as_str().unwrap_or("?");
                     let val = match v {
