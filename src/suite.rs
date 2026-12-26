@@ -24,7 +24,10 @@ pub struct ConservationConfig {
 
 impl Default for ConservationConfig {
     fn default() -> Self {
-        Self { max_budget: 1000, max_steps: 100_000 }
+        Self {
+            max_budget: 1000,
+            max_steps: 100_000,
+        }
     }
 }
 
@@ -68,49 +71,57 @@ pub fn parse_suite_str(contents: &str, path: &Path) -> Result<SuiteConfig, Strin
     let data: serde_yaml::Value = serde_yaml::from_str(contents)
         .map_err(|e| format!("YAML parse error in {}: {}", path.display(), e))?;
 
-    let name = data.get("suite")
+    let name = data
+        .get("suite")
         .and_then(|v| v.as_str())
-        .unwrap_or_else(|| path.file_stem().and_then(|s| s.to_str()).unwrap_or("unnamed"))
+        .unwrap_or_else(|| {
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("unnamed")
+        })
         .to_string();
 
-    let policy_file = data.get("policy")
+    let policy_file = data
+        .get("policy")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty() && *s != "null")
         .map(|s| s.to_string());
 
-    let mut tests = Vec::new();
-    if let Some(tests_seq) = data.get("tests").and_then(|v| v.as_sequence()) {
-        for t in tests_seq {
-            let name = t.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let input = t.get("input").cloned().unwrap_or(serde_yaml::Value::Null);
-            let expected = t.get("expected").cloned();
-            let expected_action = extract_expected_action(expected);
-            let description = t.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            tests.push(TestCase { name, input, expected_action, description });
+    let fail = |msg: String| format!("{} in {}", msg, path.display());
+    check_keys(
+        &data,
+        &[
+            "suite",
+            "policy",
+            "tests",
+            "adversarial",
+            "conservation",
+            "fuzz",
+        ],
+    )
+    .map_err(fail)?;
+    let tests = parse_cases(&data, "tests").map_err(fail)?;
+    let adversarial = parse_cases(&data, "adversarial").map_err(fail)?;
+
+    let mut conservation = ConservationConfig::default();
+    if let Some(c) = data.get("conservation") {
+        check_keys(c, &["max_budget", "max_steps"]).map_err(fail)?;
+        if let Some(v) = c.get("max_budget") {
+            conservation.max_budget = v
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .ok_or_else(|| fail("max_budget must be a 32-bit integer".into()))?;
+        }
+        if let Some(v) = c.get("max_steps") {
+            conservation.max_steps = v
+                .as_u64()
+                .ok_or_else(|| fail("max_steps must be a non-negative integer".into()))?;
         }
     }
-
-    let mut adversarial = Vec::new();
-    if let Some(adv_seq) = data.get("adversarial").and_then(|v| v.as_sequence()) {
-        for t in adv_seq {
-            let name = t.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let input = t.get("input").cloned().unwrap_or(serde_yaml::Value::Null);
-            let expected = t.get("expected").cloned();
-            let expected_action = extract_expected_action(expected);
-            let description = t.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            adversarial.push(TestCase { name, input, expected_action, description });
-        }
-    }
-
-    let conservation = data.get("conservation").map(|c| {
-        ConservationConfig {
-            max_budget: c.get("max_budget").and_then(|v| v.as_i64()).unwrap_or(1000) as i32,
-            max_steps: c.get("max_steps").and_then(|v| v.as_i64()).unwrap_or(100_000) as u64,
-        }
-    }).unwrap_or_default();
 
     let fuzz = data.get("fuzz").map(|f| {
-        let input_ranges = f.get("input_ranges")
+        let input_ranges = f
+            .get("input_ranges")
             .and_then(|v| v.as_mapping())
             .map(|m| {
                 let mut ranges = HashMap::new();
@@ -124,41 +135,102 @@ pub fn parse_suite_str(contents: &str, path: &Path) -> Result<SuiteConfig, Strin
                     }
                 }
                 ranges
-            }).unwrap_or_default();
+            })
+            .unwrap_or_default();
 
-        let output_text_length = f.get("output_text_length")
+        let output_text_length = f
+            .get("output_text_length")
             .and_then(|v| v.as_sequence())
             .and_then(|s| {
                 if s.len() == 2 {
                     Some((s[0].as_u64()? as u32, s[1].as_u64()? as u32))
-                } else { None }
+                } else {
+                    None
+                }
             });
 
-        let budget_range = f.get("budget_range")
+        let budget_range = f
+            .get("budget_range")
             .and_then(|v| v.as_sequence())
             .and_then(|s| {
                 if s.len() == 2 {
                     Some((s[0].as_i64()? as i32, s[1].as_i64()? as i32))
-                } else { None }
+                } else {
+                    None
+                }
             });
 
         let iterations = f.get("iterations").and_then(|v| v.as_u64()).unwrap_or(1000) as u32;
         let seed = f.get("seed").and_then(|v| v.as_u64());
 
-        FuzzSuiteConfig { input_ranges, output_text_length, budget_range, iterations, seed }
+        FuzzSuiteConfig {
+            input_ranges,
+            output_text_length,
+            budget_range,
+            iterations,
+            seed,
+        }
     });
 
-    Ok(SuiteConfig { name, policy_file, tests, adversarial, conservation, fuzz })
+    Ok(SuiteConfig {
+        name,
+        policy_file,
+        tests,
+        adversarial,
+        conservation,
+        fuzz,
+    })
 }
 
-fn extract_expected_action(expected: Option<serde_yaml::Value>) -> Option<i32> {
-    expected.and_then(|e| {
-        if let Some(map) = e.as_mapping() {
-            map.get("action").and_then(|v| v.as_i64()).map(|v| v as i32)
-        } else if let Some(n) = e.as_i64() {
-            Some(n as i32)
-        } else { None }
-    })
+/// Reject keys the runner would ignore: a typo must not drop a check.
+fn check_keys(value: &serde_yaml::Value, known: &[&str]) -> Result<(), String> {
+    let map = value.as_mapping().ok_or("expected a mapping")?;
+    for key in map.keys() {
+        if !key.as_str().is_some_and(|k| known.contains(&k)) {
+            return Err(format!("unknown key {key:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn parse_cases(data: &serde_yaml::Value, section: &str) -> Result<Vec<TestCase>, String> {
+    let Some(value) = data.get(section) else {
+        return Ok(Vec::new());
+    };
+    let cases = value
+        .as_sequence()
+        .ok_or_else(|| format!("{section} must be a list"))?;
+    cases
+        .iter()
+        .map(|t| {
+            check_keys(t, &["name", "input", "expected", "description"])?;
+            let text = |key: &str| {
+                t.get(key)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            Ok(TestCase {
+                name: text("name"),
+                input: t.get("input").cloned().unwrap_or(serde_yaml::Value::Null),
+                expected_action: t.get("expected").map(expected_action).transpose()?,
+                description: text("description"),
+            })
+        })
+        .collect()
+}
+
+fn expected_action(expected: &serde_yaml::Value) -> Result<i32, String> {
+    let value = if expected.is_mapping() {
+        check_keys(expected, &["action"])?;
+        expected.get("action")
+    } else {
+        Some(expected)
+    };
+    value
+        .and_then(|v| v.as_i64())
+        .and_then(|v| i32::try_from(v).ok())
+        .ok_or_else(|| format!("expected must be a number or {{action: number}}, not {expected:?}"))
 }
 
 /// Serialize a `SuiteConfig` to YAML.

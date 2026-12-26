@@ -3,12 +3,12 @@
 //! Generates random inputs within declared ranges and runs the policy against
 //! each, checking for crashes, infinite loops, budget violations, and coverage.
 
+use rand::rngs::StdRng;
 use rand::Rng;
 use rand::SeedableRng;
-use rand::rngs::StdRng;
 use std::collections::HashMap;
 
-use crate::{PolicyVm, Op};
+use crate::{Op, PolicyVm};
 
 /// Configuration for a fuzzing session.
 #[derive(Debug, Clone)]
@@ -24,11 +24,32 @@ pub struct FuzzConfig {
 impl Default for FuzzConfig {
     fn default() -> Self {
         let vocab = vec![
-            "the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog",
-            "hello", "world", "test", "flux", "policy", "agent", "conservation",
-            "law", "budget", "enforce", "block", "allow", "violation", "energy",
+            "the",
+            "quick",
+            "brown",
+            "fox",
+            "jumps",
+            "over",
+            "lazy",
+            "dog",
+            "hello",
+            "world",
+            "test",
+            "flux",
+            "policy",
+            "agent",
+            "conservation",
+            "law",
+            "budget",
+            "enforce",
+            "block",
+            "allow",
+            "violation",
+            "energy",
         ]
-        .iter().map(|s| s.to_string()).collect();
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
 
         Self {
             input_ranges: HashMap::new(),
@@ -93,45 +114,85 @@ impl FuzzSummary {
     }
 
     pub fn mean_cycles(&self) -> f64 {
-        if self.total_runs == 0 { 0.0 }
-        else { self.total_cycles as f64 / self.total_runs as f64 }
+        if self.total_runs == 0 {
+            0.0
+        } else {
+            self.total_cycles as f64 / self.total_runs as f64
+        }
     }
 
     pub fn crash_rate(&self) -> f64 {
-        if self.total_runs == 0 { 0.0 }
-        else { (self.crashes as f64 / self.total_runs as f64) * 100.0 }
+        if self.total_runs == 0 {
+            0.0
+        } else {
+            (self.crashes as f64 / self.total_runs as f64) * 100.0
+        }
     }
 
     pub fn coverage(&self) -> f64 {
         let total_opcodes = count_opcodes();
-        if total_opcodes == 0 { 0.0 }
-        else { (self.opcodes_seen.len() as f64 / total_opcodes as f64) * 100.0 }
+        if total_opcodes == 0 {
+            0.0
+        } else {
+            (self.opcodes_seen.len() as f64 / total_opcodes as f64) * 100.0
+        }
     }
 }
 
 impl Default for FuzzSummary {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl std::fmt::Display for FuzzSummary {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "Fuzz Summary: {} runs", self.total_runs)?;
+        if self.total_runs == 0 {
+            writeln!(f, "  No runs: nothing was tested")?;
+        }
         writeln!(f, "  Crashes: {} ({:.1}%)", self.crashes, self.crash_rate())?;
         writeln!(f, "  Cycle exhaustions: {}", self.cycle_exhaustions)?;
-        writeln!(f, "  Allows: {} | Blocks: {} | Violations: {}", self.allows, self.blocks, self.violations)?;
-        let min = if self.min_cycles == u64::MAX { 0 } else { self.min_cycles };
-        writeln!(f, "  Cycles — min={} max={} mean={:.1}", min, self.max_cycles, self.mean_cycles())?;
-        writeln!(f, "  Opcode coverage: {:.1}% ({}/{})", self.coverage(), self.opcodes_seen.len(), count_opcodes())?;
+        writeln!(
+            f,
+            "  Allows: {} | Blocks: {} | Violations: {}",
+            self.allows, self.blocks, self.violations
+        )?;
+        let min = if self.min_cycles == u64::MAX {
+            0
+        } else {
+            self.min_cycles
+        };
+        writeln!(
+            f,
+            "  Cycles — min={} max={} mean={:.1}",
+            min,
+            self.max_cycles,
+            self.mean_cycles()
+        )?;
+        writeln!(
+            f,
+            "  Opcode coverage: {:.1}% ({}/{})",
+            self.coverage(),
+            self.opcodes_seen.len(),
+            count_opcodes()
+        )?;
 
         if !self.crash_examples.is_empty() {
             writeln!(f, "  Crash examples:")?;
             for ex in &self.crash_examples[..self.crash_examples.len().min(3)] {
-                writeln!(f, "    #{}: {}", ex.iteration, ex.error.as_deref().unwrap_or("unknown"))?;
+                writeln!(
+                    f,
+                    "    #{}: {}",
+                    ex.iteration,
+                    ex.error.as_deref().unwrap_or("unknown")
+                )?;
             }
         }
         if !self.cycle_exhaustion_examples.is_empty() {
             writeln!(f, "  Cycle exhaustion examples:")?;
-            for ex in &self.cycle_exhaustion_examples[..self.cycle_exhaustion_examples.len().min(3)] {
+            for ex in &self.cycle_exhaustion_examples[..self.cycle_exhaustion_examples.len().min(3)]
+            {
                 writeln!(f, "    #{}: {} cycles", ex.iteration, ex.cycles)?;
             }
         }
@@ -159,10 +220,15 @@ pub struct PolicyFuzzer<'a> {
 
 impl<'a> PolicyFuzzer<'a> {
     pub fn new(policy: &'a [u8], config: FuzzConfig) -> Self {
-        let rng = config.seed
+        let rng = config
+            .seed
             .map(StdRng::seed_from_u64)
             .unwrap_or_else(StdRng::from_entropy);
-        Self { policy, config, rng }
+        Self {
+            policy,
+            config,
+            rng,
+        }
     }
 
     fn generate_input_text(&mut self) -> String {
@@ -178,7 +244,10 @@ impl<'a> PolicyFuzzer<'a> {
             return chars;
         }
 
-        let parts: Vec<String> = self.config.input_ranges.iter()
+        let mut ranges: Vec<_> = self.config.input_ranges.iter().collect();
+        ranges.sort();
+        let parts: Vec<String> = ranges
+            .into_iter()
             .map(|(k, (lo, hi))| {
                 let val = self.rng.gen_range(*lo..=*hi);
                 format!("{}={}", k, val)
@@ -190,7 +259,9 @@ impl<'a> PolicyFuzzer<'a> {
     fn generate_output_text(&mut self) -> String {
         let (lo, hi) = self.config.output_text_length;
         let length = self.rng.gen_range(lo..=hi);
-        if length == 0 { return String::new(); }
+        if length == 0 {
+            return String::new();
+        }
 
         let n_words = std::cmp::max(1, length / 5);
         (0..n_words)
@@ -207,21 +278,9 @@ impl<'a> PolicyFuzzer<'a> {
         self.rng.gen_range(lo..=hi)
     }
 
-    fn trace_opcodes(policy: &[u8]) -> Vec<u8> {
-        let mut seen: Vec<u8> = Vec::new();
-        for &byte in policy {
-            if Op::from_byte(byte).is_some() && !seen.contains(&byte) {
-                seen.push(byte);
-            }
-        }
-        seen.sort();
-        seen
-    }
-
     /// Run the fuzzer for N iterations.
     pub fn fuzz(&mut self, num_iterations: u32) -> FuzzSummary {
         let mut summary = FuzzSummary::new();
-        summary.opcodes_seen = Self::trace_opcodes(self.policy);
 
         for i in 0..num_iterations {
             let input_text = self.generate_input_text();
@@ -255,14 +314,28 @@ impl<'a> PolicyFuzzer<'a> {
                 },
             };
 
+            for op in vm.executed_opcodes() {
+                if !summary.opcodes_seen.contains(&op) {
+                    summary.opcodes_seen.push(op);
+                }
+            }
+
             summary.total_runs += 1;
             summary.total_cycles += fr.cycles;
-            if fr.cycles < summary.min_cycles { summary.min_cycles = fr.cycles; }
-            if fr.cycles > summary.max_cycles { summary.max_cycles = fr.cycles; }
+            if fr.cycles < summary.min_cycles {
+                summary.min_cycles = fr.cycles;
+            }
+            if fr.cycles > summary.max_cycles {
+                summary.max_cycles = fr.cycles;
+            }
 
             if crashed {
                 summary.crashes += 1;
-                if error.as_deref().map(|e| e.contains("Cycle budget")).unwrap_or(false) {
+                if error
+                    .as_deref()
+                    .map(|e| e.contains("Cycle budget"))
+                    .unwrap_or(false)
+                {
                     summary.cycle_exhaustions += 1;
                     if summary.cycle_exhaustion_examples.len() < 5 {
                         summary.cycle_exhaustion_examples.push(fr.clone());
@@ -272,8 +345,11 @@ impl<'a> PolicyFuzzer<'a> {
                     summary.crash_examples.push(fr);
                 }
             } else {
-                if result_code == 0 { summary.allows += 1; }
-                else { summary.blocks += 1; }
+                if result_code == 0 && !vm.is_violated() {
+                    summary.allows += 1;
+                } else {
+                    summary.blocks += 1;
+                }
                 if vm.is_violated() {
                     summary.violations += 1;
                     if summary.violation_examples.len() < 5 {
@@ -282,6 +358,8 @@ impl<'a> PolicyFuzzer<'a> {
                 }
             }
         }
+
+        summary.opcodes_seen.sort_unstable();
 
         // Handle case of zero runs
         if summary.total_runs == 0 {
@@ -326,9 +404,9 @@ impl<'a> PolicyFuzzer<'a> {
 }
 
 fn truncate(s: &str, max_len: usize) -> String {
-    if s.len() <= max_len {
-        s.to_string()
-    } else {
-        s[..max_len].to_string()
+    let mut end = max_len.min(s.len());
+    while !s.is_char_boundary(end) {
+        end -= 1;
     }
+    s[..end].to_string()
 }

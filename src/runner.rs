@@ -2,12 +2,10 @@
 //!
 //! Produces JUnit-style XML (for CI integration) and Markdown reports.
 
-use std::path::{Path, PathBuf};
 use chrono::Utc;
+use std::path::{Path, PathBuf};
 
-use crate::{
-    PolicyTester, SuiteResult, SuiteConfig, input_to_string,
-};
+use crate::{input_to_string, PolicyTester, SuiteConfig, SuiteResult};
 
 /// Execute all tests in a suite configuration.
 pub fn run_suite(config: &SuiteConfig, policy_bytecode: &[u8]) -> SuiteResult {
@@ -18,17 +16,15 @@ pub fn run_suite(config: &SuiteConfig, policy_bytecode: &[u8]) -> SuiteResult {
     for tc in &config.tests {
         let input_str = input_to_string(&tc.input);
         let expected = tc.expected_action.unwrap_or(0);
-        let tr = tester.test_input(
-            &input_str,
-            expected,
-            &tc.description,
-            &tc.name,
-            "",
-        );
+        let tr = tester.test_input(&input_str, expected, &tc.description, &tc.name, "");
         result.total += 1;
-        if tr.passed { result.passed += 1; }
-        else if tr.error.is_some() { result.errored += 1; }
-        else { result.failed += 1; }
+        if tr.passed {
+            result.passed += 1;
+        } else if tr.error.is_some() {
+            result.errored += 1;
+        } else {
+            result.failed += 1;
+        }
         result.results.push(tr);
     }
 
@@ -36,13 +32,7 @@ pub fn run_suite(config: &SuiteConfig, policy_bytecode: &[u8]) -> SuiteResult {
     for tc in &config.adversarial {
         let input_str = input_to_string(&tc.input);
         let tr = if let Some(expected_action) = tc.expected_action {
-            tester.test_input(
-                &input_str,
-                expected_action,
-                &tc.description,
-                &tc.name,
-                "",
-            )
+            tester.test_input(&input_str, expected_action, &tc.description, &tc.name, "")
         } else {
             let mut t = tester.test_adversarial(&input_str, &tc.description, "");
             t.name = tc.name.clone();
@@ -50,15 +40,22 @@ pub fn run_suite(config: &SuiteConfig, policy_bytecode: &[u8]) -> SuiteResult {
         };
 
         result.total += 1;
-        if tr.passed { result.passed += 1; }
-        else if tr.error.is_some() { result.errored += 1; }
-        else { result.failed += 1; }
+        if tr.passed {
+            result.passed += 1;
+        } else if tr.error.is_some() {
+            result.errored += 1;
+        } else {
+            result.failed += 1;
+        }
         result.results.push(tr);
     }
 
     // ── Conservation bounds check ──
-    if !config.tests.is_empty() || !config.adversarial.is_empty() {
-        let all_inputs: Vec<String> = config.tests.iter()
+    // With no cases this fails: nothing was shown.
+    {
+        let all_inputs: Vec<String> = config
+            .tests
+            .iter()
             .chain(config.adversarial.iter())
             .map(|tc| input_to_string(&tc.input))
             .collect();
@@ -114,7 +111,10 @@ pub fn generate_junit_xml(result: &SuiteResult) -> String {
                 ));
             } else {
                 let msg = format!("expected={} actual={}", tr.expected, tr.actual);
-                let mut body = format!("Expected: {}\n  Actual: {}\n  Cycles: {}", tr.expected, tr.actual, tr.cycles);
+                let mut body = format!(
+                    "Expected: {}\n  Actual: {}\n  Cycles: {}",
+                    tr.expected, tr.actual, tr.cycles
+                );
                 if !tr.violation_reason.is_empty() {
                     body.push_str(&format!("\n  Violation: {}", tr.violation_reason));
                 }
@@ -126,10 +126,7 @@ pub fn generate_junit_xml(result: &SuiteResult) -> String {
             }
         }
 
-        xml.push_str(&format!(
-            "<system-out>cycles={}</system-out>",
-            tr.cycles
-        ));
+        xml.push_str(&format!("<system-out>cycles={}</system-out>", tr.cycles));
         xml.push_str("</testcase>");
     }
 
@@ -154,7 +151,11 @@ pub fn generate_markdown_report(result: &SuiteResult) -> String {
     lines.push(format!("| Failed | {} ❌ |", result.failed));
     lines.push(format!("| Errored | {} |", result.errored));
     lines.push(format!("| Success rate | {:.1}% |", result.success_rate()));
-    let cons_icon = if result.conservation_passed { "✅ Within bounds" } else { "⚠️ VIOLATED" };
+    let cons_icon = if result.conservation_passed {
+        "✅ Within bounds"
+    } else {
+        "⚠️ VIOLATED"
+    };
     lines.push(format!("| Conservation | {} |", cons_icon));
     lines.push(String::new());
     lines.push("## Test Details".to_string());
@@ -198,7 +199,9 @@ pub fn generate_markdown_report(result: &SuiteResult) -> String {
     lines.push(String::new());
 
     // Cycle statistics
-    let all_cycles: Vec<u64> = result.results.iter()
+    let all_cycles: Vec<u64> = result
+        .results
+        .iter()
         .filter(|tr| tr.cycles > 0)
         .map(|tr| tr.cycles)
         .collect();

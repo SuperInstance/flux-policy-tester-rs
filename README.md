@@ -7,13 +7,13 @@
 
 > Testing framework for FLUX bytecode agent policies — verify behavior, fuzz edge cases, enforce conservation bounds.
 
-A Rust testing framework for FLUX bytecode policies: unit tests, property-based tests, fuzz tests, and YAML-driven test suites. Ensure your conservation laws and agent guardrails behave correctly under all conditions — including adversarial inputs.
+A Rust testing framework for FLUX bytecode policies: unit tests, fuzz tests, and YAML-driven test suites. Try your conservation laws and agent guardrails against the inputs you care about, including hostile ones.
 
 ---
 
 ## Philosophy
 
-Part of [Working Animal Architecture](https://github.com/SuperInstance/AI-Writings), where **γ + η = C** (genome + nurture = capability). The policy tester is the **training ground** — where working animals prove they can work within the fence before being released to pasture. Every policy is stress-tested, fuzzed, and verified against conservation bounds. A working dog that can't pass the training ground doesn't go to work.
+Part of [Working Animal Architecture](https://github.com/SuperInstance/AI-Writings), where **γ + η = C** (genome + nurture = capability). The policy tester is the **training ground** — where working animals prove they can work within the fence before being released to pasture. Every policy is stress-tested, fuzzed, and checked against cycle limits. A working dog that can't pass the training ground doesn't go to work.
 
 > *Test the fence before you trust the dog.*
 
@@ -27,8 +27,21 @@ Or in `Cargo.toml`:
 
 ```toml
 [dependencies]
-flux-policy-tester = "0.1"
+flux-policy-tester = "0.2"
 ```
+
+## What a pass means
+
+A pass covers the inputs you ran, and nothing else.
+
+- The policy must reach `HALT`. An empty policy, or one that runs off the end, is an error.
+- An unknown syscall, a stack underflow, a register above R15 or memory out of range is an error.
+- A policy that raises `SET_VIOLATION` and returns 0 fails.
+- No inputs, or a suite with no cases, fails.
+- `test_conservation_bounds` checks errors, violations and cycle counts. The budget is only the number `GET_BUDGET` returns. It is not compared with anything.
+- Suite files give inputs only. The output text is empty, so rules about the output are not exercised from YAML. The `fuzz` block is parsed but `run_suite` does not run it.
+- `find_crash` returning `None`, or a clean fuzz run, means no error was seen in those runs.
+- Running this crate's VM is not the same as running `fluxvm`. The two differ.
 
 ## Quick Start
 
@@ -77,7 +90,7 @@ let summary = fuzzer.fuzz(10_000);
 if summary.crashes > 0 {
     println!("⚠️  Found {} crashes!", summary.crashes);
 } else {
-    println!("✅ No crashes — policy is robust.");
+    println!("No errors in these runs.");
 }
 ```
 
@@ -127,13 +140,13 @@ write_reports(&result, Path::new("reports/"), None).unwrap();
 
 ## Assembler
 
-The built-in assembler supports the full FLUX instruction set:
+The built-in assembler covers the instructions this VM runs:
 
 ```rust
 use flux_policy_tester::assemble;
 
 let policy = assemble(r#"
-    MOVI R0, 5        ; GET_OUTPUT_LEN
+    MOVI R0, 2        ; GET_OUTPUT_LEN
     SYSCALL
     MOV  R2, R0
     MOVI R0, 10       ; GET_BUDGET
@@ -153,6 +166,8 @@ block:
 ```
 
 Supported pseudo-instructions: `JGE`, `JGT`, `JLE`, `JLT`
+
+Comments start with `;` or `#`. `MOVI` takes a decimal number from 0 to 65535.
 
 ## API Reference
 
@@ -202,7 +217,7 @@ A FLUX VM with conservation-enforcer syscall support:
 | `fuzzer.fuzz(iterations)` | Run N random inputs, return summary |
 | `fuzzer.find_crash(max_iterations)` | Run until first crash or limit reached |
 | `FuzzConfig` | Configure seed, input ranges, max cycles |
-| `FuzzSummary` | Results: total runs, crashes, unique crashes |
+| `FuzzSummary` | Results: runs, errors, violations, cycles, executed opcodes |
 | `FuzzResult` | Individual fuzz result with input and output |
 
 ## Architecture
@@ -224,14 +239,14 @@ A FLUX VM with conservation-enforcer syscall support:
 │  │  (FLUX VM with conservation-enforcer syscalls)     │   │
 │  │                                                    │   │
 │  │  Registers: R0–R15   Memory: byte-addressable      │   │
-│  │  Opcodes: 33 instrs  Syscalls: 11 conservation     │   │
+│  │  Opcodes: 35 instrs  Syscalls: 11 conservation     │   │
 │  │  Assembler: FLUX assembly → bytecode               │   │
 │  └────────────────────────────────────────────────────┘   │
 │                                                           │
 │  ┌────────────────────────────────────────────────────┐   │
 │  │               Built-in Assembler                    │   │
-│  │  Full FLUX ISA + pseudo-instructions (JGE/JGT/...)  │   │
-│  │  Labels, comments (; and //), hex/binary immediates │   │
+│  │  Integer ISA + pseudo-instructions (JGE/JGT/...)    │   │
+│  │  Labels, comments (; and #), decimal immediates     │   │
 │  └────────────────────────────────────────────────────┘   │
 └───────────────────────────────────────────────────────────┘
 ```
@@ -258,10 +273,10 @@ cargo test suite::
 |--------|--------|------|
 | Package | `pip install flux-policy-tester` | `cargo add flux-policy-tester` |
 | Repo | [flux-policy-tester](https://github.com/SuperInstance/flux-policy-tester) | [flux-policy-tester-rs](https://github.com/SuperInstance/flux-policy-tester-rs) (this) |
-| YAML suites | ✅ Same format | ✅ Same format |
-| Fuzzer seeds | Reproducible | Reproducible (same `rand` crate) |
+| YAML suites | ✅ | ✅ |
+| Fuzzer seeds | Reproducible | Reproducible |
 
-Both implementations accept the same YAML test suite format. A suite written for the Python tester runs unchanged on the Rust tester.
+The two use a similar YAML format. It has not been checked that every Python suite runs here. This one rejects keys it does not know.
 
 ## Ecosystem
 

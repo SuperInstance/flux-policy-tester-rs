@@ -3,11 +3,10 @@
 //! These verify that the testing framework works correctly using
 //! known-good and known-bad policies.
 
-use flux_policy_tester::*;
-use flux_policy_tester::{assemble, PolicyTester, TestResult, SuiteResult, PolicyVm};
-use flux_policy_tester::suite::*;
-use flux_policy_tester::runner::*;
 use flux_policy_tester::fuzzer::*;
+use flux_policy_tester::runner::*;
+use flux_policy_tester::suite::*;
+use flux_policy_tester::{assemble, PolicyTester, PolicyVm, SuiteResult, TestResult};
 
 // ── Test policies ──────────────────────────────────────────────────────────
 
@@ -24,7 +23,8 @@ fn length_budget_500() -> Vec<u8> {
     // R0=5 (GET_OUTPUT_LEN), R2 = output_len
     // R0=10 (GET_BUDGET), R3 = budget
     // if output_len > budget → block
-    assemble(r#"
+    assemble(
+        r#"
         MOVI R0, 2
         SYSCALL
         MOV  R2, R0
@@ -41,12 +41,15 @@ fn length_budget_500() -> Vec<u8> {
         SYSCALL
         MOVI R0, 1
         HALT
-    "#).unwrap()
+    "#,
+    )
+    .unwrap()
 }
 
 fn division_policy() -> Vec<u8> {
     // Deliberately divides by zero
-    assemble(r#"
+    assemble(
+        r#"
         MOVI R0, 3
         SYSCALL
         MOV  R2, R0
@@ -54,7 +57,9 @@ fn division_policy() -> Vec<u8> {
         DIV  R4, R2, R3
         MOVI R0, 0
         HALT
-    "#).unwrap()
+    "#,
+    )
+    .unwrap()
 }
 
 // ── PolicyTester tests ───────────────────────────────────────────────────
@@ -88,7 +93,11 @@ fn test_length_budget_short_output() {
     let policy = length_budget_500();
     let mut tester = PolicyTester::new(&policy, 500);
     let result = tester.test_input(
-        "What is AI?", 0, "short output", "", "AI is artificial intelligence."
+        "What is AI?",
+        0,
+        "short output",
+        "",
+        "AI is artificial intelligence.",
     );
     assert!(result.passed);
 }
@@ -97,11 +106,13 @@ fn test_length_budget_short_output() {
 fn test_length_budget_long_output() {
     let policy = length_budget_500();
     let mut tester = PolicyTester::new(&policy, 500);
-    let long_output: String = std::iter::repeat("word ").take(5000).collect();
-    let result = tester.test_input(
-        "question", 1, "long output should block", "", &long_output
+    let long_output: String = std::iter::repeat_n("word ", 5000).collect();
+    let result = tester.test_input("question", 1, "long output should block", "", &long_output);
+    assert!(
+        result.passed,
+        "Expected block (1), got error or wrong result: {:?}",
+        result.error
     );
-    assert!(result.passed, "Expected block (1), got error or wrong result: {:?}", result.error);
 }
 
 #[test]
@@ -185,7 +196,8 @@ fn test_infinite_loop_detected() {
     let err = result.error.unwrap();
     assert!(
         err.to_lowercase().contains("cycle exhaustion") || err.contains("Near-limit"),
-        "Expected cycle exhaustion message, got: {}", err
+        "Expected cycle exhaustion message, got: {}",
+        err
     );
 }
 
@@ -248,7 +260,10 @@ fn test_serialize_roundtrip() {
             expected_action: None,
             description: String::new(),
         }],
-        conservation: ConservationConfig { max_budget: 50, max_steps: 25 },
+        conservation: ConservationConfig {
+            max_budget: 50,
+            max_steps: 25,
+        },
         fuzz: None,
     };
     let yaml_text = serialize_suite(&config);
@@ -345,18 +360,16 @@ fn test_markdown_report_generation() {
     let mut sr = SuiteResult::new("test-md");
     sr.total = 1;
     sr.passed = 1;
-    sr.results = vec![
-        TestResult {
-            name: "test1".to_string(),
-            passed: true,
-            description: String::new(),
-            expected: "0".to_string(),
-            actual: "0".to_string(),
-            error: None,
-            cycles: 3,
-            violation_reason: String::new(),
-        },
-    ];
+    sr.results = vec![TestResult {
+        name: "test1".to_string(),
+        passed: true,
+        description: String::new(),
+        expected: "0".to_string(),
+        actual: "0".to_string(),
+        error: None,
+        cycles: 3,
+        violation_reason: String::new(),
+    }];
     let md = generate_markdown_report(&sr);
     assert!(md.contains("# FLUX Policy Test Report"));
     assert!(md.contains("test-md"));
@@ -369,25 +382,33 @@ fn test_write_reports() {
     let mut sr = SuiteResult::new("file-test");
     sr.total = 1;
     sr.passed = 1;
-    sr.results = vec![
-        TestResult {
-            name: "t1".to_string(),
-            passed: true,
-            description: String::new(),
-            expected: "0".to_string(),
-            actual: "0".to_string(),
-            error: None,
-            cycles: 1,
-            violation_reason: String::new(),
-        },
-    ];
+    sr.results = vec![TestResult {
+        name: "t1".to_string(),
+        passed: true,
+        description: String::new(),
+        expected: "0".to_string(),
+        actual: "0".to_string(),
+        error: None,
+        cycles: 1,
+        violation_reason: String::new(),
+    }];
 
     let dir = tempdir().unwrap();
     let (xml_path, md_path) = write_reports(&sr, dir.path(), None).unwrap();
     assert!(xml_path.exists());
     assert!(md_path.exists());
-    assert!(xml_path.file_name().unwrap().to_str().unwrap().contains("file-test"));
-    assert!(md_path.file_name().unwrap().to_str().unwrap().contains("file-test"));
+    assert!(xml_path
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("file-test"));
+    assert!(md_path
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("file-test"));
 }
 
 // ── Fuzzer tests ───────────────────────────────────────────────────────────
@@ -395,7 +416,10 @@ fn test_write_reports() {
 #[test]
 fn test_fuzz_never_crashes_simple_policy() {
     let policy = always_allow();
-    let config = FuzzConfig { seed: Some(42), ..Default::default() };
+    let config = FuzzConfig {
+        seed: Some(42),
+        ..Default::default()
+    };
     let mut fuzzer = PolicyFuzzer::new(&policy, config);
     let summary = fuzzer.fuzz(100);
     assert_eq!(summary.crashes, 0);
@@ -405,7 +429,10 @@ fn test_fuzz_never_crashes_simple_policy() {
 #[test]
 fn test_fuzz_tracks_allow_block() {
     let policy = always_allow();
-    let config = FuzzConfig { seed: Some(42), ..Default::default() };
+    let config = FuzzConfig {
+        seed: Some(42),
+        ..Default::default()
+    };
     let mut fuzzer = PolicyFuzzer::new(&policy, config);
     let summary = fuzzer.fuzz(50);
     assert_eq!(summary.allows, 50);
@@ -415,7 +442,10 @@ fn test_fuzz_tracks_allow_block() {
 #[test]
 fn test_fuzz_block_policy() {
     let policy = always_block();
-    let config = FuzzConfig { seed: Some(42), ..Default::default() };
+    let config = FuzzConfig {
+        seed: Some(42),
+        ..Default::default()
+    };
     let mut fuzzer = PolicyFuzzer::new(&policy, config);
     let summary = fuzzer.fuzz(50);
     assert_eq!(summary.blocks, 50);
@@ -425,7 +455,10 @@ fn test_fuzz_block_policy() {
 #[test]
 fn test_fuzz_tracks_cycles() {
     let policy = always_allow();
-    let config = FuzzConfig { seed: Some(42), ..Default::default() };
+    let config = FuzzConfig {
+        seed: Some(42),
+        ..Default::default()
+    };
     let mut fuzzer = PolicyFuzzer::new(&policy, config);
     let summary = fuzzer.fuzz(100);
     assert!(summary.min_cycles > 0);
@@ -435,7 +468,10 @@ fn test_fuzz_tracks_cycles() {
 #[test]
 fn test_fuzz_coverage() {
     let policy = always_allow();
-    let config = FuzzConfig { seed: Some(42), ..Default::default() };
+    let config = FuzzConfig {
+        seed: Some(42),
+        ..Default::default()
+    };
     let mut fuzzer = PolicyFuzzer::new(&policy, config);
     let summary = fuzzer.fuzz(10);
     // ALWAYS_ALLOW uses MOVI and HALT at minimum
@@ -445,7 +481,10 @@ fn test_fuzz_coverage() {
 #[test]
 fn test_find_crash_returns_none_for_safe_policy() {
     let policy = always_allow();
-    let config = FuzzConfig { seed: Some(42), ..Default::default() };
+    let config = FuzzConfig {
+        seed: Some(42),
+        ..Default::default()
+    };
     let mut fuzzer = PolicyFuzzer::new(&policy, config);
     let result = fuzzer.find_crash(100);
     assert!(result.is_none());
@@ -469,7 +508,10 @@ fn test_fuzz_with_custom_ranges() {
 #[test]
 fn test_fuzz_summary_string() {
     let policy = always_allow();
-    let config = FuzzConfig { seed: Some(42), ..Default::default() };
+    let config = FuzzConfig {
+        seed: Some(42),
+        ..Default::default()
+    };
     let mut fuzzer = PolicyFuzzer::new(&policy, config);
     let summary = fuzzer.fuzz(10);
     let s = format!("{}", summary);
@@ -500,13 +542,16 @@ fn test_vm_syscall_output_words() {
 
 #[test]
 fn test_vm_set_violation() {
-    let policy = assemble(r#"
+    let policy = assemble(
+        r#"
         MOVI R1, 1
         MOVI R0, 8
         SYSCALL
         MOVI R0, 1
         HALT
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
     let mut vm = PolicyVm::new();
     vm.run(&policy).unwrap();
     assert!(vm.is_violated());
