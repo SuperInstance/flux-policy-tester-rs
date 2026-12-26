@@ -51,7 +51,8 @@ pub fn run_suite(config: &SuiteConfig, policy_bytecode: &[u8]) -> SuiteResult {
     }
 
     // ── Conservation bounds check ──
-    if !config.tests.is_empty() || !config.adversarial.is_empty() {
+    // With no cases this fails: nothing was shown.
+    {
         let all_inputs: Vec<String> = config
             .tests
             .iter()

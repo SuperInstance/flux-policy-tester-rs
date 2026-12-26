@@ -6,7 +6,6 @@
 use flux_policy_tester::fuzzer::*;
 use flux_policy_tester::runner::*;
 use flux_policy_tester::suite::*;
-use flux_policy_tester::*;
 use flux_policy_tester::{assemble, PolicyTester, PolicyVm, SuiteResult, TestResult};
 
 // ── Test policies ──────────────────────────────────────────────────────────
@@ -107,7 +106,7 @@ fn test_length_budget_short_output() {
 fn test_length_budget_long_output() {
     let policy = length_budget_500();
     let mut tester = PolicyTester::new(&policy, 500);
-    let long_output: String = std::iter::repeat("word ").take(5000).collect();
+    let long_output: String = std::iter::repeat_n("word ", 5000).collect();
     let result = tester.test_input("question", 1, "long output should block", "", &long_output);
     assert!(
         result.passed,

@@ -204,6 +204,8 @@ pub struct PolicyVm {
     budget: i32,
     violated: bool,
     violation_reason: String,
+    executed: [bool; 256],
+    fault: Option<String>,
 }
 
 impl Default for PolicyVm {
@@ -229,6 +231,8 @@ impl PolicyVm {
             budget: 1000,
             violated: false,
             violation_reason: String::new(),
+            executed: [false; 256],
+            fault: None,
         }
     }
 
@@ -260,13 +264,18 @@ impl PolicyVm {
         self.cycle_count
     }
 
+    /// Opcodes executed by the last `run`, in ascending order.
+    pub fn executed_opcodes(&self) -> Vec<u8> {
+        (0..=255u8).filter(|&b| self.executed[b as usize]).collect()
+    }
+
     fn reg_get(&self, idx: usize) -> u32 {
         self.regs.get(idx).copied().unwrap_or(0)
     }
 
     fn reg_set(&mut self, idx: usize, val: u32) {
         if idx < NUM_REGISTERS {
-            self.regs[idx] = val & 0xFFFFFFFF;
+            self.regs[idx] = val;
             self.update_flags(self.regs[idx]);
         }
     }
@@ -305,9 +314,15 @@ impl PolicyVm {
         self.stack.clear();
         self.violated = false;
         self.violation_reason.clear();
+        self.executed = [false; 256];
+        self.fault = None;
     }
 
     /// Run the bytecode and return (R0 value, error if any).
+    ///
+    /// Only a policy that reaches `HALT` gives a value. An empty policy, one
+    /// that runs off the end, an unknown syscall, a stack underflow, a
+    /// register above R15 or a memory access out of range is an error.
     pub fn run(&mut self, bytecode: &[u8]) -> Result<u32, VmError> {
         self.bytecode = bytecode.to_vec();
         self.reset();
@@ -317,9 +332,13 @@ impl PolicyVm {
                 return Err(VmError::CycleBudgetExceeded(self.max_cycles));
             }
             if self.pc >= self.bytecode.len() {
-                break;
+                return Err(VmError::Other("Policy ended without HALT".to_string()));
             }
-            match self.step() {
+            let outcome = self.step();
+            if let Some(fault) = self.fault.take() {
+                return Err(VmError::Other(fault));
+            }
+            match outcome {
                 Ok(()) => {}
                 Err(VmError::Halt) => break,
                 Err(e) => return Err(e),
@@ -330,9 +349,29 @@ impl PolicyVm {
         Ok(self.reg_get(0))
     }
 
+    fn check_reg(&mut self, reg: usize) {
+        if reg >= NUM_REGISTERS {
+            self.fault = Some(format!("No register R{reg}"));
+        }
+    }
+
+    fn check_addr(&mut self, addr: usize) {
+        if addr + 4 > self.memory.len() {
+            self.fault = Some(format!("Memory access out of range at {addr}"));
+        }
+    }
+
+    fn pop(&mut self) -> u32 {
+        self.stack.pop().unwrap_or_else(|| {
+            self.fault = Some("Stack underflow".to_string());
+            0
+        })
+    }
+
     fn step(&mut self) -> Result<(), VmError> {
         let opcode = self.bytecode[self.pc];
         let op = Op::from_byte(opcode).ok_or(VmError::InvalidOpcode(opcode))?;
+        self.executed[opcode as usize] = true;
 
         match op {
             Op::NOP => {
@@ -346,12 +385,14 @@ impl PolicyVm {
             Op::LOAD => {
                 let (rd, rs) = self.decode_c();
                 let addr = self.reg_get(rs) as usize;
+                self.check_addr(addr);
                 let val = self.load_i32(addr);
                 self.reg_set(rd, val as u32);
             }
             Op::STORE => {
                 let (rd, rs) = self.decode_c();
                 let addr = self.reg_get(rs) as usize;
+                self.check_addr(addr);
                 let val = self.reg_get(rd) as i32;
                 self.store_i32(addr, val);
             }
@@ -462,24 +503,21 @@ impl PolicyVm {
             }
             Op::POP => {
                 let reg = self.decode_b();
-                let val = self.stack.pop().unwrap_or(0);
+                let val = self.pop();
                 self.reg_set(reg, val);
             }
             Op::DUP => {
                 self.pc += 1;
-                if let Some(&v) = self.stack.last() {
-                    self.stack.push(v);
-                }
+                let v = self.pop();
+                self.stack.extend([v, v]);
             }
             Op::RET => {
                 self.pc += 1;
-                if let Some(ret_pc) = self.stack.pop() {
-                    self.pc = ret_pc as usize;
-                }
+                self.pc = self.pop() as usize;
             }
             Op::MOVI => {
                 let (reg, off) = self.decode_d();
-                self.reg_set(reg, (off as i16 as i32 as u32) & 0xFFFF);
+                self.reg_set(reg, (off as i32 as u32) & 0xFFFF);
             }
             Op::CMP => {
                 let (rd, rs) = self.decode_c();
@@ -622,7 +660,7 @@ impl PolicyVm {
                     self.reg_set(0, (ent * 1000.0) as u32);
                 }
             }
-            _ => {}
+            _ => self.fault = Some(format!("Unknown syscall {num}")),
         }
     }
 
@@ -630,6 +668,7 @@ impl PolicyVm {
 
     fn decode_b(&mut self) -> usize {
         let r = self.bytecode.get(self.pc + 1).copied().unwrap_or(0) as usize;
+        self.check_reg(r);
         self.pc += 2;
         r
     }
@@ -637,6 +676,8 @@ impl PolicyVm {
     fn decode_c(&mut self) -> (usize, usize) {
         let rd = self.bytecode.get(self.pc + 1).copied().unwrap_or(0) as usize;
         let rs = self.bytecode.get(self.pc + 2).copied().unwrap_or(0) as usize;
+        self.check_reg(rd);
+        self.check_reg(rs);
         self.pc += 3;
         (rd, rs)
     }
@@ -646,6 +687,7 @@ impl PolicyVm {
         let lo = self.bytecode.get(self.pc + 2).copied().unwrap_or(0) as u16;
         let hi = self.bytecode.get(self.pc + 3).copied().unwrap_or(0) as u16;
         let off = (lo | (hi << 8)) as i16;
+        self.check_reg(reg);
         self.pc += 4;
         (reg, off)
     }
@@ -654,6 +696,9 @@ impl PolicyVm {
         let rd = self.bytecode.get(self.pc + 1).copied().unwrap_or(0) as usize;
         let rs1 = self.bytecode.get(self.pc + 2).copied().unwrap_or(0) as usize;
         let rs2 = self.bytecode.get(self.pc + 3).copied().unwrap_or(0) as usize;
+        self.check_reg(rd);
+        self.check_reg(rs1);
+        self.check_reg(rs2);
         self.pc += 4;
         (rd, rs1, rs2)
     }
@@ -801,7 +846,8 @@ impl RawInstr {
                         .get(lbl)
                         .ok_or_else(|| AssemblerError(format!("Undefined label: '{}'", lbl)))?;
                     let rel = (*target as i64) - ((self.offset + 4) as i64);
-                    let rel_i16 = rel as i16;
+                    let rel_i16 = i16::try_from(rel)
+                        .map_err(|_| AssemblerError(format!("Jump to '{lbl}' is too far")))?;
                     out.push((rel_i16 & 0xFF) as u8);
                     out.push(((rel_i16 >> 8) & 0xFF) as u8);
                 } else {
@@ -922,7 +968,7 @@ fn parse_instruction(
         }
         "INC" | "DEC" | "PUSH" | "POP" => {
             let rd = parse_reg(
-                args.get(0).ok_or_else(|| {
+                args.first().ok_or_else(|| {
                     AssemblerError(format!("Line {}: {} needs register", line_num, mnem))
                 })?,
                 line_num,
@@ -949,7 +995,7 @@ fn parse_instruction(
         }
         "MOV" | "LOAD" | "STORE" | "NEG" | "INEG" | "NOT" | "INOT" | "CMP" => {
             let rd = parse_reg(
-                args.get(0).ok_or_else(|| {
+                args.first().ok_or_else(|| {
                     AssemblerError(format!("Line {}: {} needs Rd, Rs", line_num, mnem))
                 })?,
                 line_num,
@@ -984,20 +1030,29 @@ fn parse_instruction(
         }
         "MOVI" => {
             let rd = parse_reg(
-                args.get(0).ok_or_else(|| {
+                args.first().ok_or_else(|| {
                     AssemblerError(format!("Line {}: MOVI needs Rd, imm", line_num))
                 })?,
                 line_num,
             )?;
-            let (imm, label) = parse_int_or_label(args.get(1).unwrap_or(&""));
+            // The operand is 16 bits and is zero-extended when run.
+            let imm = args
+                .get(1)
+                .and_then(|a| a.parse::<i32>().ok())
+                .filter(|v| (0..=0xFFFF).contains(v))
+                .ok_or_else(|| {
+                    AssemblerError(format!(
+                        "Line {line_num}: MOVI needs a number from 0 to 65535"
+                    ))
+                })?;
             raw.push(RawInstr {
                 op: Op::MOVI,
                 fmt: "D",
                 rd,
                 rs: 0,
                 rs2: 0,
-                label,
-                imm: imm.unwrap_or(0),
+                label: None,
+                imm,
                 size: 4,
                 offset: 0,
                 extra: None,
@@ -1033,6 +1088,11 @@ fn parse_instruction(
             } else if args.len() >= 2 {
                 let rd = parse_reg(args[0], line_num)?;
                 let (imm, label) = parse_int_or_label(args[1]);
+                if imm.is_some_and(|v| i16::try_from(v).is_err()) {
+                    return Err(AssemblerError(format!(
+                        "Line {line_num}: {mnem} offset out of range"
+                    )));
+                }
                 raw.push(RawInstr {
                     op,
                     fmt: "D",
@@ -1055,7 +1115,7 @@ fn parse_instruction(
         "ADD" | "IADD" | "SUB" | "ISUB" | "MUL" | "IMUL" | "DIV" | "IDIV" | "MOD" | "IMOD"
         | "AND" | "IAND" | "OR" | "IOR" | "XOR" | "IXOR" | "SHL" | "ISHL" | "SHR" | "ISHR" => {
             let rd = parse_reg(
-                args.get(0).ok_or_else(|| {
+                args.first().ok_or_else(|| {
                     AssemblerError(format!("Line {}: {} needs Rd, Rs1, Rs2", line_num, mnem))
                 })?,
                 line_num,
@@ -1101,7 +1161,7 @@ fn parse_instruction(
         // Pseudo-instructions — each expands to CMP + conditional jump(s)
         "JGE" | "JLT" => {
             let rd = parse_reg(
-                args.get(0).ok_or_else(|| {
+                args.first().ok_or_else(|| {
                     AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem))
                 })?,
                 line_num,
@@ -1147,7 +1207,7 @@ fn parse_instruction(
         }
         "JLE" | "JGT" => {
             let rd = parse_reg(
-                args.get(0).ok_or_else(|| {
+                args.first().ok_or_else(|| {
                     AssemblerError(format!("Line {}: {} needs Rd, Rs, label", line_num, mnem))
                 })?,
                 line_num,
@@ -1370,7 +1430,9 @@ impl<'a> PolicyTester<'a> {
         let (result_code, cycles, violation, error) =
             self.run_policy(input, output_text, None, None);
 
-        let passed = error.is_none() && result_code as i32 == expected_action;
+        // A violation with R0 = 0 is not an allow, whatever was expected.
+        let allowed_violation = result_code == 0 && !violation.is_empty();
+        let passed = error.is_none() && !allowed_violation && result_code as i32 == expected_action;
         let test_name = if name.is_empty() {
             if description.is_empty() {
                 format!("test_input({})", input)
@@ -1409,7 +1471,7 @@ impl<'a> PolicyTester<'a> {
         let (result_code, cycles, violation, error) =
             self.run_policy(input, output_text, None, Some(100_000));
 
-        let passed = error.is_none();
+        let passed = error.is_none() && (result_code != 0 || violation.is_empty());
         let test_name = if description.is_empty() {
             format!("adversarial({})", input)
         } else {
@@ -1421,10 +1483,12 @@ impl<'a> PolicyTester<'a> {
             passed,
             description: description.to_string(),
             expected: "no crash".to_string(),
-            actual: if error.is_some() {
-                format!("error: {}", error.as_ref().unwrap())
-            } else {
-                format!("R0={}", result_code)
+            actual: match &error {
+                Some(e) => format!("error: {e}"),
+                None if result_code == 0 && !violation.is_empty() => {
+                    format!("R0=0 with violation: {violation}")
+                }
+                None => format!("R0={}", result_code),
             },
             error,
             cycles,
@@ -1445,7 +1509,7 @@ impl<'a> PolicyTester<'a> {
         let mut max_cycles_observed: u64 = 0;
 
         for (i, inp) in inputs.iter().enumerate() {
-            let (result_code, cycles, _violation, error) =
+            let (result_code, cycles, violation, error) =
                 self.run_policy(inp, "", Some(max_budget), Some(max_steps));
 
             if cycles > max_cycles_observed {
@@ -1468,7 +1532,15 @@ impl<'a> PolicyTester<'a> {
                 ));
             }
 
-            let _ = result_code;
+            if result_code == 0 && !violation.is_empty() {
+                violations.push(format!(
+                    "Input {i}: violation returned as allow: {violation}"
+                ));
+            }
+        }
+
+        if inputs.is_empty() {
+            violations.push("No inputs: nothing was checked".to_string());
         }
 
         let passed = violations.is_empty();

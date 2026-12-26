@@ -148,6 +148,9 @@ impl Default for FuzzSummary {
 impl std::fmt::Display for FuzzSummary {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "Fuzz Summary: {} runs", self.total_runs)?;
+        if self.total_runs == 0 {
+            writeln!(f, "  No runs: nothing was tested")?;
+        }
         writeln!(f, "  Crashes: {} ({:.1}%)", self.crashes, self.crash_rate())?;
         writeln!(f, "  Cycle exhaustions: {}", self.cycle_exhaustions)?;
         writeln!(
@@ -241,10 +244,10 @@ impl<'a> PolicyFuzzer<'a> {
             return chars;
         }
 
-        let parts: Vec<String> = self
-            .config
-            .input_ranges
-            .iter()
+        let mut ranges: Vec<_> = self.config.input_ranges.iter().collect();
+        ranges.sort();
+        let parts: Vec<String> = ranges
+            .into_iter()
             .map(|(k, (lo, hi))| {
                 let val = self.rng.gen_range(*lo..=*hi);
                 format!("{}={}", k, val)
@@ -275,21 +278,9 @@ impl<'a> PolicyFuzzer<'a> {
         self.rng.gen_range(lo..=hi)
     }
 
-    fn trace_opcodes(policy: &[u8]) -> Vec<u8> {
-        let mut seen: Vec<u8> = Vec::new();
-        for &byte in policy {
-            if Op::from_byte(byte).is_some() && !seen.contains(&byte) {
-                seen.push(byte);
-            }
-        }
-        seen.sort();
-        seen
-    }
-
     /// Run the fuzzer for N iterations.
     pub fn fuzz(&mut self, num_iterations: u32) -> FuzzSummary {
         let mut summary = FuzzSummary::new();
-        summary.opcodes_seen = Self::trace_opcodes(self.policy);
 
         for i in 0..num_iterations {
             let input_text = self.generate_input_text();
@@ -323,6 +314,12 @@ impl<'a> PolicyFuzzer<'a> {
                 },
             };
 
+            for op in vm.executed_opcodes() {
+                if !summary.opcodes_seen.contains(&op) {
+                    summary.opcodes_seen.push(op);
+                }
+            }
+
             summary.total_runs += 1;
             summary.total_cycles += fr.cycles;
             if fr.cycles < summary.min_cycles {
@@ -348,7 +345,7 @@ impl<'a> PolicyFuzzer<'a> {
                     summary.crash_examples.push(fr);
                 }
             } else {
-                if result_code == 0 {
+                if result_code == 0 && !vm.is_violated() {
                     summary.allows += 1;
                 } else {
                     summary.blocks += 1;
@@ -361,6 +358,8 @@ impl<'a> PolicyFuzzer<'a> {
                 }
             }
         }
+
+        summary.opcodes_seen.sort_unstable();
 
         // Handle case of zero runs
         if summary.total_runs == 0 {
@@ -405,9 +404,9 @@ impl<'a> PolicyFuzzer<'a> {
 }
 
 fn truncate(s: &str, max_len: usize) -> String {
-    if s.len() <= max_len {
-        s.to_string()
-    } else {
-        s[..max_len].to_string()
+    let mut end = max_len.min(s.len());
+    while !s.is_char_boundary(end) {
+        end -= 1;
     }
+    s[..end].to_string()
 }
